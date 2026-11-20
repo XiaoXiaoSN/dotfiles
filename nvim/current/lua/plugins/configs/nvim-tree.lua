@@ -1,6 +1,16 @@
 local utils = require('core.utils')
 local nvimtree = utils.require('nvim-tree')
 
+local TREE_WIDTH_MIN = 15
+local TREE_WIDTH_MAX = 50
+local TREE_WIDTH_RATIO = 0.28
+
+local function tree_width()
+  local columns = vim.o.columns
+  local scaled_width = math.floor(columns * TREE_WIDTH_RATIO)
+  return math.min(columns, TREE_WIDTH_MAX, math.max(TREE_WIDTH_MIN, scaled_width))
+end
+
 -- reference: https://github.com/nvim-tree/nvim-tree.lua/blob/master/doc/nvim-tree-lua.txt
 nvimtree.setup({
   sort = {
@@ -34,12 +44,9 @@ nvimtree.setup({
     },
   },
   view = {
-    adaptive_size = true,
     side = 'left',
-    width = {
-      min = 30,
-      max = 50, -- cap adaptive_size growth
-    },
+    width = tree_width,
+    preserve_window_proportions = true,
     number = false,
   },
   git = {
