@@ -29,6 +29,25 @@ trim() {
   printf '%s\n' "$s"
 }
 
+urlencode() {
+  local LC_ALL=C
+  local value=$1 encoded='' char escaped i
+
+  for ((i = 0; i < ${#value}; i++)); do
+    char=${value:i:1}
+    case $char in
+      [a-zA-Z0-9.~_-]) encoded+="$char" ;;
+      ' ') encoded+='+' ;;
+      *)
+        printf -v escaped '%%%02X' "'$char"
+        encoded+="$escaped"
+      ;;
+    esac
+  done
+
+  printf '%s' "$encoded"
+}
+
 RES=$(trim "$1")
 SUB_RES=$(trim "$2")
 OPTION=$(trim "$3")
@@ -145,6 +164,17 @@ case $RES in
   search)
     open "$GITHUB_URL/search?q=$SUB_RES"
     exit 0
+  ;;
+
+  prs)
+    query=''
+    if [[ -n ${PR_INBOX_FILTER:-} ]]; then
+      query="filter=$(urlencode "$PR_INBOX_FILTER")"
+    fi
+    if [[ -n ${PR_INBOX_MAX_AGE:-} ]]; then
+      query+="${query:+&}max_pr_age=$(urlencode "$PR_INBOX_MAX_AGE")"
+    fi
+    GITHUB_URL+="/pulls/inbox${query:+?$query}"
   ;;
 
   pr|pull|pulls)
