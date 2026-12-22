@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.cargo-build-gc</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HOME__/.local/bin/cargo-build-gc</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CARGO_BUILD_GC_ROOT</key>
+    <string>__HOME__/scratch/cargo-build</string>
+    <key>CARGO_BUILD_GC_CAP_GIB</key>
+    <string>60</string>
+    <key>CARGO_BUILD_GC_IDLE_MINUTES</key>
+    <string>720</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>1800</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Standard</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/cargo-build-gc/log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/cargo-build-gc/log</string>
+</dict>
+</plist>

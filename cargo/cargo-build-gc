@@ -1,0 +1,84 @@
+#!/bin/bash
+# Keep Cargo's shared build-dir under a size cap.
+#
+# cargo/config.toml sets build-dir = "~/scratch/cargo-build/.{workspace-path-hash}",
+# so each workspace owns ROOT/.XX/<hash>. Cargo does not collect build artifacts
+# (cargo#13136), so this does: when ROOT is over the cap, delete whole workspace
+# directories that nothing inside has modified for IDLE_MINUTES, least recently
+# modified first, until ROOT is under the cap. A workspace modified within
+# IDLE_MINUTES is never deleted, even if ROOT stays over the cap.
+#
+# Usage: cargo-build-gc [--dry-run]
+# Env:   CARGO_BUILD_GC_ROOT (default ~/scratch/cargo-build), CARGO_BUILD_GC_CAP_GIB (default 60),
+#        CARGO_BUILD_GC_IDLE_MINUTES (default 720)
+
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+readonly ROOT=${CARGO_BUILD_GC_ROOT:-$HOME/scratch/cargo-build}
+readonly CAP_KIB=$(( ${CARGO_BUILD_GC_CAP_GIB:-60} * 1024 * 1024 ))
+readonly IDLE_MINUTES=${CARGO_BUILD_GC_IDLE_MINUTES:-720}
+readonly LOCK=/tmp/cargo-build-gc.lock
+
+dry_run=false
+[[ "${1:-}" == "--dry-run" ]] && dry_run=true
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*"; }
+
+[[ -d "$ROOT" && ! -L "$ROOT" ]] || { log "root $ROOT missing; nothing to do"; exit 0; }
+shlock -p $$ -f "$LOCK" || { log "another run holds $LOCK"; exit 0; }
+trap 'rm -f "$LOCK"' EXIT
+
+size_kib() { du -sk "$1" 2>/dev/null | cut -f1; }
+
+# Newest modification time (epoch seconds) of anything under $1, itself included.
+newest_mtime() { find "$1" -exec stat -f %m {} + 2>/dev/null | sort -n | tail -1; }
+
+# A workspace is idle when nothing under it was modified within IDLE_MINUTES.
+idle() { [[ -z "$(find "$1" -mmin "-$IDLE_MINUTES" -print -quit 2>/dev/null)" ]]; }
+
+# Finish deletions an earlier run was interrupted in.
+$dry_run || rm -rf "$ROOT"/.gc-*
+
+total=$(size_kib "$ROOT")
+mode=""; $dry_run && mode=" (dry run)"
+log "total $((total / 1024)) MiB, cap $((CAP_KIB / 1024)) MiB, idle after ${IDLE_MINUTES} min$mode"
+
+if (( total > CAP_KIB )); then
+  # Candidates: "<newest mtime> <path>" for idle workspace directories, oldest first.
+  candidates=()
+  for ws in "$ROOT"/.[0-9a-f][0-9a-f]/*; do
+    rel=${ws#"$ROOT"/}
+    [[ "$rel" =~ ^\.[0-9a-f]{2}/[0-9a-f]+$ && -d "$ws" && ! -L "$ws" ]] || continue
+    idle "$ws" || continue
+    candidates+=("$(newest_mtime "$ws") $ws")
+  done
+
+  if (( ${#candidates[@]} > 0 )); then
+    while read -r mtime ws; do
+      (( total > CAP_KIB )) || break
+      # The workspace may have been used since it was listed.
+      idle "$ws" || { log "skip $ws: modified since listing"; continue; }
+      kib=$(size_kib "$ws")
+      last=$(date -r "$mtime" '+%Y-%m-%d %H:%M')
+      if $dry_run; then
+        log "would delete $ws ($((kib / 1024)) MiB, last modified $last)"
+      else
+        # Rename first so a build starting now gets a fresh directory, never a half-deleted one.
+        trash="$ROOT/.gc-$$-${ws##*/}"
+        mv "$ws" "$trash"
+        rm -rf "$trash"
+        log "deleted $ws ($((kib / 1024)) MiB, last modified $last)"
+      fi
+      total=$(( total - kib ))
+    done < <(printf '%s\n' "${candidates[@]}" | sort -n)
+  fi
+
+  (( total > CAP_KIB )) && log "still over cap at $((total / 1024)) MiB: every remaining workspace was modified within ${IDLE_MINUTES} min"
+fi
+
+# Empty hash-prefix directories left behind by deletions or by Cargo.
+$dry_run || find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name '.[0-9a-f][0-9a-f]' -empty -mmin "+$IDLE_MINUTES" -print -delete \
+  | while read -r d; do log "removed empty $d"; done
+
+$dry_run || log "total now $(( $(size_kib "$ROOT") / 1024 )) MiB"

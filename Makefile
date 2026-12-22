@@ -66,6 +66,29 @@ k9s:
 
 
 ##############################
+# Rust
+##############################
+
+.PHONY: cargo cargo.gc
+
+cargo:
+	mkdir -p $(HOME)/.cargo
+	ln -sf $(CURDIR)/cargo/config.toml $(HOME)/.cargo/config.toml
+
+# macOS: cap the shared build-dir at 60 GiB, deleting workspaces idle for 12 hours.
+# The plist is copied, not linked: launchd does not reliably load a linked plist at login.
+CARGO_GC_PLIST := $(HOME)/Library/LaunchAgents/local.cargo-build-gc.plist
+
+cargo.gc:
+	mkdir -p $(HOME)/.local/bin $(HOME)/.local/state/cargo-build-gc
+	ln -sf $(CURDIR)/cargo/cargo-build-gc $(HOME)/.local/bin/cargo-build-gc
+	sed 's#__HOME__#$(HOME)#g' $(CURDIR)/cargo/local.cargo-build-gc.plist > $(CARGO_GC_PLIST)
+	plutil -lint $(CARGO_GC_PLIST)
+	-launchctl bootout gui/$$(id -u)/local.cargo-build-gc 2>/dev/null; sleep 1
+	launchctl bootstrap gui/$$(id -u) $(CARGO_GC_PLIST)
+
+
+##############################
 # Terminal emulator
 ##############################
 
