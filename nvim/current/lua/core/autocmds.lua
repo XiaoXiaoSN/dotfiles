@@ -26,6 +26,11 @@ vim.api.nvim_create_autocmd('QuitPre', {
 })
 
 -- open nvim-tree when vim starts
+-- a real file only gets the tree when the screen is wide enough (see
+-- NVTREE_MIN_COLUMNS); a directory or an empty buffer always opens it because
+-- nothing else would be displayed
+local NVTREE_MIN_COLUMNS = 100
+
 vim.api.nvim_create_autocmd({ 'VimEnter' }, {
   callback = function(data)
     -- buffer is a directory
@@ -43,7 +48,7 @@ vim.api.nvim_create_autocmd({ 'VimEnter' }, {
     local real_file = vim.fn.filereadable(data.file) == 1
     -- buffer is a [No Name]
     local no_name = data.file == '' and vim.bo[data.buf].buftype == ''
-    if real_file or no_name then
+    if no_name or (real_file and vim.o.columns >= NVTREE_MIN_COLUMNS) then
       require('nvim-tree.api').tree.toggle({ focus = false, find_file = true })
       return
     end
