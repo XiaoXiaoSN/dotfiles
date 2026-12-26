@@ -32,7 +32,8 @@ again for subsequent installs, checks and upgrades.
 
 - Core (default): Fish and its CLI dependencies, editors, Git/GitHub, Go, uv,
   Kubernetes and network diagnostics.
-- `--desktop`: Primary apps, Docker Desktop and the custom Noto Nerd font.
+- `--desktop`: [Tinycast](../raycast/README.md), other desktop apps, Docker Desktop
+  and the custom Noto Nerd font.
 - `--cloud`: AWS CLI, Google Cloud CLI and ngrok.
 - `--vpn`: OpenVPN Connect.
 - `--optional`: DuckDB, dust, grpcurl, hyperfine, websocat, secondary apps, Lens,
