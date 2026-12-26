@@ -1,0 +1,103 @@
+#!/bin/bash
+# Keep Cargo's shared build-dir under a size cap.
+#
+# cargo/config.toml sets build-dir = "scratch/cargo-build/.{workspace-path-hash}",
+# so each workspace owns ROOT/.XX/<hash>. Cargo does not collect build artifacts
+# (cargo#13136), so this does: when ROOT is over the cap, delete whole workspace
+# directories that nothing inside has modified for IDLE_MINUTES, least recently
+# modified first, until ROOT is under the cap. A workspace modified within
+# IDLE_MINUTES is never deleted, even if ROOT stays over the cap.
+#
+# Usage: cargo-build-gc [--dry-run]
+# Env:   CARGO_BUILD_GC_ROOT (default ~/scratch/cargo-build), CARGO_BUILD_GC_CAP_GIB (default 60),
+#        CARGO_BUILD_GC_IDLE_MINUTES (default 1440)
+
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+ROOT=${CARGO_BUILD_GC_ROOT:-$HOME/scratch/cargo-build}
+[[ ${CARGO_BUILD_GC_CAP_GIB:-60} =~ ^(0|[1-9][0-9]*)$ ]] || { echo "Invalid cap" >&2; exit 2; }
+readonly CAP_KIB=$(( ${CARGO_BUILD_GC_CAP_GIB:-60} * 1024 * 1024 ))
+readonly IDLE_MINUTES=${CARGO_BUILD_GC_IDLE_MINUTES:-1440}
+readonly LOCK=/tmp/cargo-build-gc.lock
+
+dry_run=false
+if (( $# )); then
+  [[ $# == 1 && $1 == --dry-run ]] || { echo "Usage: cargo-build-gc [--dry-run]" >&2; exit 2; }
+  dry_run=true
+fi
+[[ "$IDLE_MINUTES" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid idle minutes" >&2; exit 2; }
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*"; }
+
+[[ -d "$ROOT" && ! -L "$ROOT" ]] || { log "root $ROOT missing; nothing to do"; exit 0; }
+ROOT=$(cd "$ROOT" && pwd -P)
+shlock -p $$ -f "$LOCK" || { log "another run holds $LOCK"; exit 0; }
+trap 'rm -f "$LOCK"' EXIT
+
+size_kib() { du -sk "$1" 2>/dev/null | cut -f1; }
+
+# Newest modification time (epoch seconds) of anything under $1, itself included.
+newest_mtime() { find "$1" -exec stat -f %m {} + 2>/dev/null | awk '$1 > max { max = $1 } END { print max }'; }
+
+idle() {
+  local recent
+  [[ -d "$1" && ! -L "$1" && ! -L "${1%/*}" && -f "$1/CACHEDIR.TAG" ]] || return 1
+  recent=$(find "$1" ! -mmin "+$IDLE_MINUTES" -print -quit) && [[ -z "$recent" ]]
+}
+
+# Finish only interrupted deletions with our PID and Cargo hash suffix.
+if ! $dry_run; then
+  for trash in "$ROOT"/.gc-*; do
+    [[ ${trash##*/} =~ ^\.gc-[0-9]+-[0-9a-f]{14}$ && -d "$trash" && ! -L "$trash" ]] || continue
+    rm -rf "$trash"
+  done
+fi
+
+total=$(size_kib "$ROOT")
+mode=""; $dry_run && mode=" (dry run)"
+log "total $((total / 1024)) MiB, cap $((CAP_KIB / 1024)) MiB, idle after ${IDLE_MINUTES} min$mode"
+
+if (( total > CAP_KIB )); then
+  # Candidates: "<newest mtime> <path>" for idle workspace directories, oldest first.
+  candidates=()
+  for ws in "$ROOT"/.[0-9a-f][0-9a-f]/*; do
+    rel=${ws#"$ROOT"/}
+    [[ "$rel" =~ ^\.[0-9a-f]{2}/[0-9a-f]{14}$ ]] || continue
+    idle "$ws" || continue
+    mtime=$(newest_mtime "$ws") || continue
+    candidates+=("$mtime $ws")
+  done
+
+  if (( ${#candidates[@]} > 0 )); then
+    while read -r mtime ws; do
+      (( total > CAP_KIB )) || break
+      kib=$(size_kib "$ws")
+      last=$(date -r "$mtime" '+%Y-%m-%d %H:%M')
+      # A no-op build can hold Cargo locks without updating mtimes.
+      if ! lsof -nP -Fn -u "$(id -u)" | awk -v prefix="n$ws/" 'index($0, prefix) == 1 { busy=1 } END { exit busy }'; then
+        log "skip $ws: busy or open files unknown"
+        continue
+      fi
+      idle "$ws" || { log "skip $ws: modified since listing"; continue; }
+      if $dry_run; then
+        log "would delete $ws ($((kib / 1024)) MiB, last modified $last)"
+      else
+        # Rename first so a build starting now gets a fresh directory, never a half-deleted one.
+        trash="$ROOT/.gc-$$-${ws##*/}"
+        mv "$ws" "$trash"
+        rm -rf "$trash"
+        log "deleted $ws ($((kib / 1024)) MiB, last modified $last)"
+      fi
+      total=$(( total - kib ))
+    done < <(printf '%s\n' "${candidates[@]}" | sort -n)
+  fi
+
+  (( total > CAP_KIB )) && log "still over cap at $((total / 1024)) MiB: no more eligible workspaces"
+fi
+
+# Empty hash-prefix directories left behind by deletions or by Cargo.
+$dry_run || find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name '.[0-9a-f][0-9a-f]' -empty -mmin "+$IDLE_MINUTES" -print -delete \
+  | while read -r d; do log "removed empty $d"; done
+
+$dry_run || log "total now $(( $(size_kib "$ROOT") / 1024 )) MiB"

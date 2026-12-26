@@ -1,0 +1,31 @@
+[registries.crates-io]
+protocol = "sparse"
+
+[build]
+incremental = false
+# Cargo resolves these paths from the parent of ~/.cargo, even with a linked config.
+rustc-wrapper = ".cargo/bin/sccache"
+build-dir = "scratch/cargo-build/.{workspace-path-hash}"
+
+[env]
+SCCACHE_CACHE_SIZE = "10G"
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "off"
+
+[profile.dev.build-override]
+debug = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+split-debuginfo = "off"
+
+[profile.test.build-override]
+debug = false
+
+[profile.test.package."*"]
+debug = false
