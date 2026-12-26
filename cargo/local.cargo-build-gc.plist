@@ -16,7 +16,7 @@
     <key>CARGO_BUILD_GC_CAP_GIB</key>
     <string>60</string>
     <key>CARGO_BUILD_GC_IDLE_MINUTES</key>
-    <string>720</string>
+    <string>1440</string>
   </dict>
   <key>StartInterval</key>
   <integer>1800</integer>

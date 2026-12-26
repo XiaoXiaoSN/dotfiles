@@ -3,8 +3,9 @@ protocol = "sparse"
 
 [build]
 incremental = false
-rustc-wrapper = "/Users/arios/.cargo/bin/sccache"
-build-dir = "/Users/arios/scratch/cargo-build/.{workspace-path-hash}"
+# Cargo resolves these paths from the parent of ~/.cargo, even with a linked config.
+rustc-wrapper = ".cargo/bin/sccache"
+build-dir = "scratch/cargo-build/.{workspace-path-hash}"
 
 [env]
 SCCACHE_CACHE_SIZE = "10G"
