@@ -56,15 +56,22 @@ OPTION=$(trim "$3")
 # Example:
 #     gh magic-box pr close
 #     gh dotfiles issue
+#     gh dotfiles 160
+#     gh dotfiles #160
 handle_repository_sub_resources() {
   local url=$1
   local sub=$2
   local opt=$3
 
+  if [[ $sub =~ ^#?([0-9]+)$ ]]; then
+    echo "$url/pull/${BASH_REMATCH[1]}"
+    return
+  fi
+
   case $sub in
     pr*|pull*)
-      if [[ $opt =~ ^[0-9]+$ ]]; then
-        echo "$url/pull/$opt"
+      if [[ $opt =~ ^#?([0-9]+)$ ]]; then
+        echo "$url/pull/${BASH_REMATCH[1]}"
         return
       fi
       url+="/pulls"
@@ -89,6 +96,10 @@ handle_repository_sub_resources() {
     ;;
 
     issue*)
+      if [[ $opt =~ ^#?([0-9]+)$ ]]; then
+        echo "$url/issues/${BASH_REMATCH[1]}"
+        return
+      fi
       url+="/issues"
     ;;
 
